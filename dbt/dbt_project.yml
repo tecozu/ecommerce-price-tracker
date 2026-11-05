@@ -1,0 +1,25 @@
+name: price_tracker
+version: "0.1.0"
+profile: price_tracker
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  lookback_days: 30          # window that defines a product's "normal" price
+  real_deal_threshold: 0.85  # price <= 85% of the trailing median
+  fake_claim_threshold: 0.30 # store claims >= 30% off ...
+
+models:
+  price_tracker:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+flags:
+  require_generic_test_arguments_property: true

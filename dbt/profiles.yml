@@ -1,0 +1,7 @@
+price_tracker:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('TRACKER_DUCKDB_PATH', '../data/prices.duckdb') }}"
+      threads: 4

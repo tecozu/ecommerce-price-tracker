@@ -1,0 +1,8 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: price_observations
+        description: Append-only landing table; one row per (source, product, observed_at).

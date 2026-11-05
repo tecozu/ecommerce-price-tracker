@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: dim_product_history
+    description: SCD type 2 of product attributes (title, seller) derived from observations.
+    columns:
+      - name: product_version_id
+        data_tests: [unique, not_null]
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "valid_to is null or valid_to > valid_from"
+
+  - name: fct_daily_prices
+    description: Product x day prices with a trailing (previous 30 days) baseline.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [product_key, observed_date]
+      - expression_is_true:
+          arguments:
+            expression: "min_price <= close_price and close_price <= max_price"
+
+  - name: fct_deal_signals
+    columns:
+      - name: signal
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [REAL_DEAL, FAKE_DISCOUNT, PRICE_HIKE, NORMAL]
+
+  - name: rpt_current_deals
+    description: Genuine deals on the latest day (input for alerts).
