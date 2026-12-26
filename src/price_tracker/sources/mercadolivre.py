@@ -9,7 +9,7 @@ personal-scale monitoring.
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, unquote, urlparse
 
 from bs4 import BeautifulSoup
@@ -86,7 +86,8 @@ def parse_listing(html: str, observed_at: datetime) -> list[Observation]:
 def fetch(search_url: str, max_pages: int = 3, headless: bool = True) -> list[Observation]:
     from playwright.sync_api import sync_playwright  # optional dependency
 
-    observed_at = datetime.now()
+    # raw timestamps are naive UTC (see Observation); never local time
+    observed_at = datetime.now(UTC).replace(tzinfo=None)
     out: list[Observation] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)

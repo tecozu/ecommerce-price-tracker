@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import requests
@@ -86,7 +86,8 @@ def parse_nodes(nodes: list[dict], observed_at: datetime) -> list[Observation]:
 def fetch(pages: int = 1, limit: int = 50, category: int | None = None) -> list[Observation]:
     app_id, secret = os.environ["SHOPEE_APP_ID"], os.environ["SHOPEE_SECRET"]
     url = os.getenv("SHOPEE_URL", DEFAULT_URL)
-    observed_at = datetime.now()
+    # raw timestamps are naive UTC (see Observation); never local time
+    observed_at = datetime.now(UTC).replace(tzinfo=None)
     out: list[Observation] = []
     for page in range(1, pages + 1):
         payload = build_payload(page, limit, category=category)

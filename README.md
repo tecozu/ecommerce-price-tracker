@@ -66,7 +66,7 @@ usual level, so it is correctly not a deal.
 ```bash
 pip install -e ".[dev]"
 tracker collect synthetic          # 60 products x 90 days, deterministic
-tracker transform                  # dbt build: models + 13 tests
+tracker transform                  # dbt build: models + tests
 tracker deals                      # or: tracker deals --webhook https://hooks.slack.com/...
 
 # real sources
@@ -78,9 +78,36 @@ SHOPEE_APP_ID=... SHOPEE_SECRET=... tracker collect shopee --pages 2
 Scheduling is just `tracker collect ... && tracker transform && tracker deals` in cron
 or any orchestrator. Scrape responsibly and within each site's terms of use.
 
+## Deal candidates contract
+
+`marts.rpt_deal_candidates` is the stable table for downstream consumers (alerts, queues,
+dashboards). One row per `(source, product_id)`: the **latest observation whose daily signal is
+`REAL_DEAL`**. Unlike `rpt_current_deals` it is not limited to the latest day, so consumers
+filter on `observed_at` to decide how fresh a deal must be.
+
+| Column | Meaning |
+| --- | --- |
+| `source`, `product_id` | Product identity (unique together) |
+| `title`, `seller`, `url`, `image_url` | Attributes as seen in that observation |
+| `observed_at` | When that observation was taken, **naive UTC**, full timestamp precision |
+| `price` | Price at that observation |
+| `usual_price` | Trailing median price (previous 30 days, current day excluded), 2 decimals |
+| `pct_below_usual` | How far `price` is below `usual_price`, positive number, 1 decimal |
+| `store_claimed_was` | The "was" price the store showed, when it was above `price`; else null |
+
+Columns come in this order. dbt tests enforce non-null keys, uniqueness of the pair, and that
+every row is the latest `REAL_DEAL` of its product.
+
+## Time and timezones
+
+Raw timestamps (`raw.price_observations.observed_at`) are **naive UTC**: DuckDB `timestamp`
+has no zone, and every fetcher stamps `datetime.now(UTC).replace(tzinfo=None)`, never local
+time. Consumers should treat `observed_at` as UTC. (Synthetic data uses fixed example times.)
+
 ## Tests
 
-- **pytest**: BRL price parsing, the HTML parser on a fixture, Shopee signing and parsing,
+- **pytest**: end-to-end `rpt_deal_candidates` contract on synthetic data (temp DuckDB),
+  UTC stamping of both fetchers, BRL price parsing, the HTML parser on a fixture, Shopee signing and parsing,
   deterministic generation, idempotent loads
 - **dbt**: grain uniqueness, SCD2 validity (one current version per product,
   `valid_to > valid_from`), price consistency, accepted signals, ground-truth evaluation

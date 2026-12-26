@@ -10,7 +10,12 @@ from decimal import Decimal, InvalidOperation
 
 @dataclass(frozen=True)
 class Observation:
-    """One price seen for one product at one moment, from one source."""
+    """One price seen for one product at one moment, from one source.
+
+    `observed_at` is a naive datetime that means UTC (DuckDB `timestamp` has no zone).
+    Fetchers must stamp `datetime.now(UTC).replace(tzinfo=None)`, never local time, so
+    consumers can read the column as UTC without guessing the collector's timezone.
+    """
 
     source: str
     product_id: str
