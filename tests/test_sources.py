@@ -87,3 +87,42 @@ def test_load_is_idempotent(tmp_path):
         assert con.execute("select count(*) from raw.price_observations").fetchall()[0][0] == len(
             obs
         )
+
+
+def test_ml_whole_reais_price_with_thousands_separator():
+    """Regression: 'R$ 1.780' (no cents span) must be 1780.00, not 1.78."""
+    from datetime import datetime
+
+    from price_tracker.sources.mercadolivre import parse_listing
+
+    html = """
+    <div class="poly-card"><h3><a class="poly-component__title"
+      href="https://www.mercadolivre.com.br/x/p/MLB78270054?pdp_filters=deal">Celular X</a></h3>
+      <div class="poly-component__price">
+        <s class="andes-money-amount andes-money-amount--previous"><span
+          class="andes-money-amount__fraction">3.799</span></s>
+        <div class="poly-price__current"><span class="andes-money-amount"><span
+          class="andes-money-amount__fraction">1.780</span></span></div>
+      </div></div>"""
+    (obs,) = parse_listing(html, datetime(2026, 12, 26))
+    assert str(obs.price) == "1780.00"
+    assert str(obs.list_price) == "3799.00"
+    assert obs.product_id == "MLB78270054"
+
+
+_ML = "https://www.mercadolivre.com.br"
+
+
+@pytest.mark.parametrize(
+    "link, expected",
+    [
+        # catalog id (/p/) wins: stable across sellers
+        (f"{_ML}/x/p/MLB78270054?pdp_filters=deal%3AMLB1599405-1", "MLB78270054"),
+        # user-product ids (MLBU) must not fall through to the deal-filter id in the query string
+        (f"{_ML}/x/up/MLBU6166212126?pdp_filters=deal%3AMLB1599405-1", "MLBU6166212126"),
+        # legacy listing url
+        ("https://produto.mercadolivre.com.br/MLB-19876543-air-fryer-_JM", "MLB19876543"),
+    ],
+)
+def test_ml_product_id_ignores_query_string(link, expected):
+    assert mercadolivre.product_id_from(link, "t") == expected

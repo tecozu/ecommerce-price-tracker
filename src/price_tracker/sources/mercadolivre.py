@@ -17,7 +17,7 @@ from bs4 import BeautifulSoup
 from price_tracker.models import Observation, parse_brl
 
 SOURCE = "mercadolivre"
-_ITEM_ID = re.compile(r"(MLB-?\d+)")
+_ITEM_ID = re.compile(r"(MLBU?-?\d+)")  # MLBU = "user product" ids
 
 
 def _amount(node) -> str | None:
@@ -27,7 +27,9 @@ def _amount(node) -> str | None:
     if frac is None:
         return None
     cents = node.select_one("span.andes-money-amount__cents")
-    return frac.get_text(strip=True) + ("," + cents.get_text(strip=True) if cents else "")
+    # "fraction" is always whole reais ('1.780' = one thousand seven hundred eighty). Without an
+    # explicit cents span we must still add ',00', otherwise parse_brl reads '1.780' as 1.78.
+    return frac.get_text(strip=True) + "," + (cents.get_text(strip=True) if cents else "00")
 
 
 def clean_link(link: str) -> str:
@@ -42,7 +44,9 @@ def clean_link(link: str) -> str:
 
 
 def product_id_from(link: str, title: str) -> str:
-    match = _ITEM_ID.search(link)
+    # Search the URL *path* only: the query string carries deal/filter ids ('deal:MLB1599405-1')
+    # that are identical for every card on the page and would merge unrelated products.
+    match = _ITEM_ID.search(urlparse(link).path)
     return match.group(1).replace("-", "") if match else re.sub(r"\W+", "-", title.lower())[:80]
 
 
