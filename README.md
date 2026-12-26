@@ -75,6 +75,13 @@ tracker collect mercadolivre --url "https://lista.mercadolivre.com.br/air-fryer?
 SHOPEE_APP_ID=... SHOPEE_SECRET=... tracker collect shopee --pages 2
 ```
 
+`tracker transform` finds the dbt project through `PRICE_TRACKER_DBT_DIR` (if set), then the
+copy bundled in the package (`price_tracker/dbt`), then `dbt/` in a source checkout. dbt's
+`target/` and `logs/` go to `PRICE_TRACKER_WORK_DIR`, by default a `dbt-work/` folder next to the
+DuckDB file (`TRACKER_DUCKDB_PATH`), never into the install. So a pinned `pip`/`uv` install from a
+tag can run `tracker transform` without a checkout. Outside a checkout the default database is
+`./data/prices.duckdb`.
+
 Scheduling is just `tracker collect ... && tracker transform && tracker deals` in cron
 or any orchestrator. Scrape responsibly and within each site's terms of use.
 
