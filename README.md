@@ -81,9 +81,14 @@ or any orchestrator. Scrape responsibly and within each site's terms of use.
 ## Deal candidates contract
 
 `marts.rpt_deal_candidates` is the stable table for downstream consumers (alerts, queues,
-dashboards). One row per `(source, product_id)`: the **latest observation whose daily signal is
-`REAL_DEAL`**. Unlike `rpt_current_deals` it is not limited to the latest day, so consumers
+dashboards). One row per `(source, product_id)`: the **closing observation (the day's last one) of the
+product's latest `REAL_DEAL` day**. Unlike `rpt_current_deals` it is not limited to the latest
+day, so consumers
 filter on `observed_at` to decide how fresh a deal must be.
+
+The mart does **not** say whether a deal is still live: a product whose latest day is no longer a
+`REAL_DEAL` still appears through its older `REAL_DEAL` day. Treat `observed_at` as the freshness
+signal and re-validate the price at your own pace.
 
 | Column | Meaning |
 | --- | --- |
@@ -103,6 +108,11 @@ every row is the latest `REAL_DEAL` of its product.
 Raw timestamps (`raw.price_observations.observed_at`) are **naive UTC**: DuckDB `timestamp`
 has no zone, and every fetcher stamps `datetime.now(UTC).replace(tzinfo=None)`, never local
 time. Consumers should treat `observed_at` as UTC. (Synthetic data uses fixed example times.)
+
+**Cutover (v0.2.0):** rows collected before this change stay as collected, in local time; only
+new fetches are UTC. Day buckets around the cutover shift once by the collector's UTC offset.
+For a collector behind UTC (e.g. Brazil, UTC-3) old rows read as UTC look older than they are,
+never newer: the safe direction for freshness checks.
 
 ## Tests
 

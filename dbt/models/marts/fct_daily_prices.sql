@@ -6,7 +6,8 @@ with daily as (
         observed_date,
         min(price)              as min_price,
         max(price)              as max_price,
-        arg_max(price, observed_at)      as close_price,
+        -- ties on observed_at resolve to the higher price, same rule as rpt_deal_candidates
+        arg_max(price, struct_pack(t := observed_at, p := price)) as close_price,
         max(list_price)         as list_price,
         max(claimed_discount)   as claimed_discount,
         count(*)                as observations

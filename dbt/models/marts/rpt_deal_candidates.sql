@@ -9,12 +9,14 @@ with latest_real_deal as (
     qualify row_number() over (partition by product_key order by observed_date desc) = 1
 ),
 
--- the raw observation that closed that day (fct_deal_signals judges the day's close price)
+-- the raw observation that closed that day (fct_deal_signals judges the day's close price);
+-- same tiebreak as fct_daily_prices.close_price: latest observed_at, then the higher price
 closing_observation as (
     select *
     from {{ ref('stg_price_observations') }}
     qualify row_number() over (
-        partition by product_key, observed_date order by observed_at desc
+        partition by product_key, observed_date
+        order by observed_at desc, price desc, title
     ) = 1
 )
 
