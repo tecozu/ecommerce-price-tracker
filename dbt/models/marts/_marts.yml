@@ -31,3 +31,23 @@ models:
 
   - name: rpt_current_deals
     description: Genuine deals on the latest day (input for alerts).
+
+  - name: rpt_deal_candidates
+    description: >
+      Contract for downstream consumers. One row per (source, product_id): the latest
+      observation whose daily signal is REAL_DEAL, not limited to the latest day.
+      observed_at is naive UTC. Columns are in the documented order.
+    columns:
+      - name: source
+        data_tests: [not_null]
+      - name: product_id
+        data_tests: [not_null]
+      - name: observed_at
+        description: Timestamp of the raw observation that closed the deal day (naive UTC).
+        data_tests: [not_null]
+      - name: price
+        data_tests: [not_null]
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [source, product_id]

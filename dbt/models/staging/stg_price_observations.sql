@@ -5,6 +5,7 @@ select
     trim(title)                                       as title,
     seller,
     url,
+    image_url,
     observed_at,
     cast(observed_at as date)                         as observed_date,
     price,
