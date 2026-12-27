@@ -15,3 +15,4 @@ Price-history pipeline that separates real deals from fake discounts. Python 3.1
 - The trailing baseline excludes the current day.
 - A model change comes with a dbt test.
 - Never commit Shopee credentials.
+- `PRICE_TRACKER_DBT_DIR` / `PRICE_TRACKER_WORK_DIR` control the dbt project and its output; wheel ships `dbt/` via force-include.

@@ -1,6 +1,6 @@
 [project]
 name = "ecommerce-price-tracker"
-version = "0.2.0"
+version = "0.2.1"
 description = "Price-history pipeline for e-commerce listings that separates real deals from fake discounts (DuckDB + dbt)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 scrape = ["playwright>=1.45"]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["pytest>=8.0", "ruff>=0.6", "hatchling", "pip"]
 
 [project.scripts]
 tracker = "price_tracker.cli:main"
@@ -29,6 +29,15 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/price_tracker"]
 
+[tool.hatch.build.targets.wheel.force-include]
+# Allow-list, not the whole dbt/ dir: force-include ignores .gitignore and excludes, so a
+# plain directory mapping would ship local target/, logs/ and .user.yml.
+"dbt/dbt_project.yml" = "price_tracker/dbt/dbt_project.yml"
+"dbt/profiles.yml" = "price_tracker/dbt/profiles.yml"
+"dbt/macros" = "price_tracker/dbt/macros"
+"dbt/models" = "price_tracker/dbt/models"
+"dbt/tests" = "price_tracker/dbt/tests"
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
@@ -39,3 +48,4 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["slow: builds and installs the wheel"]

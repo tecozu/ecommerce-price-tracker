@@ -3,7 +3,8 @@
 tracker collect synthetic [--products 60 --days 90]
 tracker collect mercadolivre --url "https://lista.mercadolivre.com.br/air-fryer?..."
 tracker collect shopee [--pages 2]            (needs SHOPEE_APP_ID / SHOPEE_SECRET)
-tracker transform                             dbt build (models + tests)
+tracker transform                             dbt build (models + tests); env: PRICE_TRACKER_DBT_DIR
+                                              (project), PRICE_TRACKER_WORK_DIR (scratch)
 tracker deals [--webhook URL]                 print today's real deals, optionally POST them
 """
 
@@ -12,17 +13,53 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
 import duckdb
 
+PACKAGE_DIR = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
-DBT_DIR = ROOT / "dbt"
+
+
+def _is_dbt_project(path: Path) -> bool:
+    return (path / "dbt_project.yml").is_file()
+
+
+def dbt_dir() -> Path:
+    """Find the dbt project: env override, then the installed package, then a source checkout."""
+    override = os.getenv("PRICE_TRACKER_DBT_DIR")
+    if override:
+        path = Path(override).expanduser().resolve()
+        if not _is_dbt_project(path):
+            sys.exit(f"PRICE_TRACKER_DBT_DIR={override} has no dbt_project.yml")
+        return path
+    candidates = [PACKAGE_DIR / "dbt", ROOT / "dbt"]
+    for candidate in candidates:
+        if _is_dbt_project(candidate):
+            return candidate.resolve()
+    tried = ", ".join(str(c / "dbt_project.yml") for c in candidates)
+    sys.exit(f"dbt project not found (looked for dbt_project.yml in: {tried})")
+
+
+def default_db_path() -> Path:
+    """Checkout: <repo>/data. Installed package: ./data relative to where the user runs it."""
+    if (ROOT / "pyproject.toml").is_file() and _is_dbt_project(ROOT / "dbt"):
+        return ROOT / "data" / "prices.duckdb"
+    return Path.cwd() / "data" / "prices.duckdb"
 
 
 def db_path() -> Path:
-    return Path(os.getenv("TRACKER_DUCKDB_PATH", ROOT / "data" / "prices.duckdb")).resolve()
+    return Path(os.getenv("TRACKER_DUCKDB_PATH") or default_db_path()).expanduser().resolve()
+
+
+def work_dir() -> Path:
+    """Writable scratch for dbt's target/ and logs/ (never inside the install)."""
+    override = os.getenv("PRICE_TRACKER_WORK_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
+    return (db_path().parent / "dbt-work").resolve()
 
 
 def collect(args: argparse.Namespace) -> None:
@@ -48,8 +85,24 @@ def transform() -> None:
     from dbt.cli.main import dbtRunner
 
     os.environ["TRACKER_DUCKDB_PATH"] = str(db_path())
+    project = dbt_dir()
+    work = work_dir()
+    # dbt writes .user.yml next to profiles.yml; keep that out of the install.
+    profiles = work / "profiles"
+    profiles.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(project / "profiles.yml", profiles / "profiles.yml")
     res = dbtRunner().invoke(
-        ["build", "--project-dir", str(DBT_DIR), "--profiles-dir", str(DBT_DIR)]
+        [
+            "build",
+            "--project-dir",
+            str(project),
+            "--profiles-dir",
+            str(profiles),
+            "--target-path",
+            str(work / "target"),
+            "--log-path",
+            str(work / "logs"),
+        ]
     )
     if not res.success:
         sys.exit("dbt build failed")
