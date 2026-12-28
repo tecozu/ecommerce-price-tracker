@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, unquote, urlparse
 
 from bs4 import BeautifulSoup
@@ -18,6 +19,63 @@ from price_tracker.models import Observation, parse_brl
 
 SOURCE = "mercadolivre"
 _ITEM_ID = re.compile(r"(MLBU?-?\d+)")  # MLBU = "user product" ids
+
+
+_RATING = re.compile(r"(\d+(?:[.,]\d+)?)\s*de\s*5", re.IGNORECASE)
+_SOLD = re.compile(r"([\d.,]+)\s*(mil|M)?\s*(?:produtos\s+)?vendidos", re.IGNORECASE)
+_NUMBER = re.compile(r"^\d+(?:[.,]\d+)?$")
+
+
+def _rating(text: str, fallback: str | None) -> str | None:
+    """'Classificação 4.9 de 5 estrelas' -> '4.9'. Out of range or garbled -> None (never guess)."""
+    match = _RATING.search(text)
+    raw = match.group(1) if match else (fallback if fallback and _NUMBER.match(fallback) else None)
+    if raw is None:
+        return None
+    try:
+        value = Decimal(raw.replace(",", "."))
+    except InvalidOperation:
+        return None
+    return str(value) if Decimal(0) <= value <= Decimal(5) else None
+
+
+def _sold_min(text: str) -> int | None:
+    """'Mais de 10mil produtos vendidos' -> 10000: a lower bound (at least), not an exact count."""
+    match = _SOLD.search(text)
+    if match is None:
+        return None
+    digits, unit = match.group(1), (match.group(2) or "").lower()
+    # With a unit ('10mil', '1,5mil', '1M') a comma or dot is a decimal separator; without one
+    # ('2.500') it groups thousands.
+    number = digits.replace(",", ".") if unit else digits.replace(".", "").replace(",", "")
+    try:
+        value = Decimal(number)
+    except InvalidOperation:
+        return None
+    return int(value * {"": 1, "mil": 1_000, "m": 1_000_000}[unit])
+
+
+def _review_signals(card) -> dict:
+    """Rating and units sold from the compact review block of an /ofertas card.
+
+    The block shows a star rating and 'N vendidos'. It does NOT show the number of reviews:
+    that count lives on the product page, which this parser never reads. Results go to `raw`
+    (an existing JSON column), so no schema or dbt change is needed.
+    """
+    block = card.select_one(".poly-component__review-compacted")
+    if block is None:
+        return {}
+    hidden = block.find_next_sibling(class_="andes-visually-hidden")
+    accessible = hidden.get_text(" ", strip=True) if hidden else ""
+    labels = [x.get_text(strip=True) for x in block.select(".polylabel-label")]
+    out: dict = {}
+    rating = _rating(accessible, labels[0] if labels else None)
+    if rating is not None:
+        out["rating"] = rating
+    sold = _sold_min(accessible) or _sold_min(" ".join(labels[1:]))
+    if sold is not None:
+        out["sold_min"] = sold
+    return out
 
 
 def _amount(node) -> str | None:
@@ -78,6 +136,7 @@ def parse_listing(html: str, observed_at: datetime) -> list[Observation]:
                 url=link,
                 image_url=image,
                 seller=seller.get_text(strip=True) if seller else None,
+                raw=_review_signals(card),
             )
         )
     return out
