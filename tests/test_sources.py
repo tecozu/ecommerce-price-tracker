@@ -202,3 +202,98 @@ def test_an_out_of_range_or_garbled_rating_is_dropped_not_guessed(hidden):
 def test_rating_is_read_from_the_accessible_text_when_the_visible_label_changes():
     obs = _parse_one(_review("★", None, "Classificação 4.5 de 5 estrelas."))
     assert obs.raw == {"rating": "4.5"}
+
+
+# --- JSON-first parsing: the offers page embeds its items as JSON (synthetic fixture) ---------
+
+OFFERS_JSON = FIXTURES / "mercadolivre_offers_json.html"
+T2 = datetime(2026, 12, 28)
+
+
+def _json_obs():
+    return mercadolivre.parse_listing(OFFERS_JSON.read_text(encoding="utf-8"), T2)
+
+
+def test_json_items_are_parsed_and_incomplete_ones_skipped():
+    obs = _json_obs()
+    assert [o.title for o in obs] == ["Fone Bluetooth X", "Cafeteira Y", "Patrocinado Z"]
+
+
+def test_json_prices_are_exact_decimals_including_cents():
+    fone, cafe, _ = _json_obs()
+    assert (fone.price, fone.list_price) == (Decimal("1780.00"), Decimal("3799.00"))
+    assert (cafe.price, cafe.list_price) == (Decimal("645.90"), Decimal("1855.71"))
+    assert all(isinstance(o.price, Decimal) for o in _json_obs())
+
+
+def test_json_product_ids_follow_the_same_rule_as_the_html_parser():
+    fone, cafe, ad = _json_obs()
+    assert (fone.product_id, cafe.product_id, ad.product_id) == ("MLB111", "MLB2222", "MLB333")
+
+
+def test_json_url_drops_the_fragment_and_resolves_the_ad_redirect():
+    fone, _, ad = _json_obs()
+    assert (
+        fone.url
+        == "https://www.mercadolivre.com.br/loja-fone-bluetooth/p/MLB111?pdp_filters=deal%3AMLB1599405-1"
+    )
+    assert ad.url == "https://www.mercadolivre.com.br/patrocinado-z/p/MLB333"
+
+
+def test_json_image_url_is_rebuilt_from_the_card_template():
+    fone, cafe, _ = _json_obs()
+    assert (
+        fone.image_url
+        == "https://http2.mlstatic.com/D_Q_NP_2X_900001-MLB1_012026-AB-fone-bluetooth-x.webp"
+    )
+    assert cafe.image_url == "https://http2.mlstatic.com/D_Q_NP_2X_900002-MLB1_012026-AB.webp"
+
+
+def test_json_seller_is_the_visible_text_without_icon_placeholders():
+    fone, cafe, _ = _json_obs()
+    assert fone.seller == "Loja Teste"
+    assert cafe.seller == "ACME por Mercado Livre"
+
+
+def test_json_raw_carries_rating_sold_discount_and_the_sponsored_flag():
+    fone, cafe, ad = _json_obs()
+    assert fone.raw == {"rating": "4.9", "sold_min": 10000, "discount_pct": 53}
+    assert cafe.raw == {"discount_pct": 65}
+    assert ad.raw == {"sponsored": True}
+
+
+def test_paging_is_read_from_the_embedded_json():
+    paging = mercadolivre.parse_paging(OFFERS_JSON.read_text(encoding="utf-8"))
+    assert paging == mercadolivre.Paging(limit=48, offset=0, total=12708, primary_results=1000)
+    assert paging.has_next is True
+    assert mercadolivre.Paging(48, 960, 12708, 1000).has_next is False
+
+
+def test_paging_is_none_when_there_is_no_embedded_json():
+    assert mercadolivre.parse_paging("<html><body>nothing</body></html>") is None
+
+
+_HTML_CARD = """<div class="poly-card"><a class="poly-component__title"
+  href="https://www.mercadolivre.com.br/x/p/MLB999">Do HTML</a>
+  <div class="poly-price__current">
+    <span class="andes-money-amount__fraction">50</span></div></div>"""
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "",  # no script at all
+        '<script id="__NORDIC_RENDERING_CTX__">_n.ctx.r={not json};</script>',
+        '<script id="__NORDIC_RENDERING_CTX__">_n.ctx.r={"appProps": {}};</script>',
+        '<script id="__NORDIC_RENDERING_CTX__">_n.ctx.r={"appProps":{"pageProps":{"data":'
+        '{"items": []}}}};</script>',
+    ],
+)
+def test_without_usable_json_the_html_cards_are_used(script):
+    (obs,) = mercadolivre.parse_listing(script + _HTML_CARD, T2)
+    assert (obs.title, obs.price, obs.product_id) == ("Do HTML", Decimal("50.00"), "MLB999")
+
+
+def test_when_json_is_usable_the_html_cards_are_not_read_twice():
+    html = OFFERS_JSON.read_text(encoding="utf-8") + _HTML_CARD
+    assert "Do HTML" not in [o.title for o in mercadolivre.parse_listing(html, T2)]
