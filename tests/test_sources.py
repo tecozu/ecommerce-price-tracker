@@ -126,3 +126,79 @@ _ML = "https://www.mercadolivre.com.br"
 )
 def test_ml_product_id_ignores_query_string(link, expected):
     assert mercadolivre.product_id_from(link, "t") == expected
+
+
+# --- rating and units sold on the /ofertas card (markup from a real capture, text made up) ---
+
+
+def _card(review_html: str) -> str:
+    return f"""
+    <div class="poly-card"><h3><a class="poly-component__title"
+      href="https://www.mercadolivre.com.br/x/p/MLB111">Item</a></h3>
+      {review_html}
+      <div class="poly-price__current"><span class="andes-money-amount__fraction">100</span></div>
+    </div>"""
+
+
+def _review(rating: str | None, sold: str | None, hidden: str) -> str:
+    labels = ""
+    if rating:
+        labels += f'<span class="polylabel-label">{rating}</span> '
+    if sold:
+        labels += f'<span class="polylabel-label">| {sold}</span>'
+    return (
+        f'<span class="poly-component__review-compacted" aria-hidden="true">{labels}</span>'
+        f'<span class="andes-visually-hidden">{hidden}</span>'
+    )
+
+
+def _parse_one(review_html: str):
+    (obs,) = mercadolivre.parse_listing(_card(review_html), datetime(2026, 12, 28))
+    return obs
+
+
+def test_rating_and_units_sold_go_into_raw():
+    obs = _parse_one(
+        _review(
+            "4.9",
+            "+10mil vendidos",
+            "Classificação 4.9 de 5 estrelas. Mais de 10mil produtos vendidos.",
+        )
+    )
+    assert obs.raw == {"rating": "4.9", "sold_min": 10000}
+    assert obs.price == Decimal("100.00")  # the price path is untouched
+
+
+@pytest.mark.parametrize(
+    ("sold_text", "expected"),
+    [
+        ("Mais de 100 produtos vendidos.", 100),
+        ("Mais de 10mil produtos vendidos.", 10000),
+        ("Mais de 1,5mil produtos vendidos.", 1500),
+        ("Mais de 1M produtos vendidos.", 1000000),
+        ("Mais de 2.500 produtos vendidos.", 2500),
+    ],
+)
+def test_units_sold_lower_bound_formats(sold_text, expected):
+    obs = _parse_one(_review(None, "x", sold_text))
+    assert obs.raw == {"sold_min": expected}
+
+
+def test_a_card_with_only_units_sold_has_no_rating():
+    obs = _parse_one(_review(None, "+100 vendidos", "Mais de 100 produtos vendidos."))
+    assert obs.raw == {"sold_min": 100}
+
+
+def test_a_card_without_any_review_block_has_an_empty_raw():
+    assert _parse_one("").raw == {}
+
+
+@pytest.mark.parametrize("hidden", ["Classificação 7.2 de 5 estrelas.", "Classificação x de 5."])
+def test_an_out_of_range_or_garbled_rating_is_dropped_not_guessed(hidden):
+    obs = _parse_one(_review("7.2", None, hidden))
+    assert "rating" not in obs.raw
+
+
+def test_rating_is_read_from_the_accessible_text_when_the_visible_label_changes():
+    obs = _parse_one(_review("★", None, "Classificação 4.5 de 5 estrelas."))
+    assert obs.raw == {"rating": "4.5"}
