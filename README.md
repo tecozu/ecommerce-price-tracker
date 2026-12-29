@@ -82,6 +82,12 @@ DuckDB file (`TRACKER_DUCKDB_PATH`), never into the install. So a pinned `pip`/`
 tag can run `tracker transform` without a checkout. Outside a checkout the default database is
 `./data/prices.duckdb`.
 
+A product is judged (REAL_DEAL, FAKE_DISCOUNT, ...) only after it has `min_history_days` earlier days
+of prices, 7 by default. Set `PRICE_TRACKER_MIN_HISTORY_DAYS` to change it, for example `3` while a
+history is still young. The smallest accepted value is 2: with one earlier day the "usual price" is a
+single point, and with none there is nothing to compare against, so nothing would be flagged. A blank
+value means the default. A shorter history gives a noisier baseline: lower it knowingly.
+
 Scheduling is just `tracker collect ... && tracker transform && tracker deals` in cron
 or any orchestrator. Scrape responsibly and within each site's terms of use.
 

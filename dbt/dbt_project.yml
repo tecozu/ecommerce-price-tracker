@@ -1,5 +1,5 @@
 name: price_tracker
-version: "0.2.2"
+version: "0.3.0"
 profile: price_tracker
 
 model-paths: ["models"]
@@ -11,6 +11,7 @@ vars:
   lookback_days: 30          # window that defines a product's "normal" price
   real_deal_threshold: 0.85  # price <= 85% of the trailing median
   fake_claim_threshold: 0.30 # store claims >= 30% off ...
+  min_history_days: 7        # earlier days a product needs before it gets a signal (>= 2)
 
 models:
   price_tracker:

@@ -6,7 +6,7 @@
 with d as (
     select *
     from {{ ref('fct_daily_prices') }}
-    where trailing_days >= 7   -- not enough history to judge yet
+    where trailing_days >= {{ min_history_days() }}   -- not enough history to judge yet (default 7)
 )
 
 select
