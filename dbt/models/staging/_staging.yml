@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: stg_price_observations
+    description: >
+      Cleaned view over raw.price_observations. is_sponsored and site_discount_pct come from
+      the free-form `raw` JSON (Mercado Livre offers page); they are not used by the deal rule.
+    columns:
+      - name: product_key
+        data_tests: [not_null]
+      - name: is_sponsored
+        description: True only when raw.sponsored is exactly true (paid placement).
+        data_tests: [not_null]
+      - name: site_discount_pct
+        description: The store's own discount percentage (1..99), null when absent or invalid.
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "site_discount_pct is null or (site_discount_pct between 1 and 99)"
