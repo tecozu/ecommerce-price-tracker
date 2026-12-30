@@ -27,6 +27,8 @@ FIELDS = [
     "productLink",
     "imageUrl",
     "shopName",
+    "sales",  # Int32: units sold
+    "ratingStar",  # String ("4.8"): the PRODUCT's rating (not the shop's)
 ]
 QUERY = """
 query ($sortType: Int, $page: Int, $limit: Int, $productCatId: Int) {
@@ -56,6 +58,37 @@ def sign(app_id: str, secret: str, payload: str, timestamp: int) -> dict[str, st
     }
 
 
+def _rating(value: object) -> float | None:
+    """`ratingStar` arrives as a string. Only a finite number from 0 to 5 is a rating."""
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if 0 <= number <= 5 else None  # NaN fails both comparisons
+
+
+def _units_sold(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _quality_signals(node: dict) -> dict:
+    """Same keys the Mercado Livre parser uses (`rating`, `sold_min`), so consumers read one shape.
+
+    `sales` is the units sold to date (exact, unlike Mercado Livre's lower bound). Anything missing
+    or malformed is left out: no signal is better than an invented one.
+    """
+    out: dict = {}
+    rating = _rating(node.get("ratingStar"))
+    if rating is not None:
+        out["rating"] = rating
+    sold = _units_sold(node.get("sales"))
+    if sold is not None:
+        out["sold_min"] = sold
+    return out
+
+
 def parse_nodes(nodes: list[dict], observed_at: datetime) -> list[Observation]:
     out = []
     for n in nodes:
@@ -77,7 +110,7 @@ def parse_nodes(nodes: list[dict], observed_at: datetime) -> list[Observation]:
                 url=n.get("productLink"),
                 image_url=n.get("imageUrl"),
                 seller=n.get("shopName"),
-                raw=n,
+                raw={**n, **_quality_signals(n)},
             )
         )
     return out
