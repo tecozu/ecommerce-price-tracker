@@ -297,3 +297,40 @@ def test_without_usable_json_the_html_cards_are_used(script):
 def test_when_json_is_usable_the_html_cards_are_not_read_twice():
     html = OFFERS_JSON.read_text(encoding="utf-8") + _HTML_CARD
     assert "Do HTML" not in [o.title for o in mercadolivre.parse_listing(html, T2)]
+
+
+# --- rating and units sold from the Shopee affiliate API (checked on the BR API, 2026-12-30) ---
+
+
+def test_shopee_query_asks_for_units_sold_and_rating():
+    body = json.loads(shopee.build_payload(page=1, limit=10))
+    assert "sales" in body["query"] and "ratingStar" in body["query"]
+
+
+def _node(**over):
+    base = {"itemId": 7, "productName": "Fone", "priceMin": "50.00", "priceDiscountRate": 0}
+    return {**base, **over}
+
+
+def test_shopee_raw_carries_rating_and_units_sold_under_the_same_keys_as_mercadolivre():
+    # the API sends `sales` as an int and `ratingStar` as a STRING
+    (obs,) = shopee.parse_nodes([_node(sales=13022, ratingStar="4.8")], T)
+    assert obs.raw["rating"] == 4.8 and obs.raw["sold_min"] == 13022
+    assert obs.raw["ratingStar"] == "4.8" and obs.raw["sales"] == 13022  # the node stays whole
+
+
+@pytest.mark.parametrize("rating", [None, "", "abc", "7.5", "-1", "nan", True])
+def test_shopee_unusable_rating_is_dropped_not_guessed(rating):
+    (obs,) = shopee.parse_nodes([_node(sales=10, ratingStar=rating)], T)
+    assert "rating" not in obs.raw and obs.raw["sold_min"] == 10
+
+
+@pytest.mark.parametrize("sales", [None, -3, "12", 1.5, True])
+def test_shopee_unusable_units_sold_are_dropped_not_guessed(sales):
+    (obs,) = shopee.parse_nodes([_node(sales=sales, ratingStar="4.5")], T)
+    assert "sold_min" not in obs.raw and obs.raw["rating"] == 4.5
+
+
+def test_shopee_node_without_either_field_has_neither_key():
+    (obs,) = shopee.parse_nodes([_node()], T)
+    assert "rating" not in obs.raw and "sold_min" not in obs.raw
