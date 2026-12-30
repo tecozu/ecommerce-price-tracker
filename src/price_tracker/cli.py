@@ -81,8 +81,31 @@ def collect(args: argparse.Namespace) -> None:
     print(f"{args.source}: {len(obs)} observations collected, {new} new")
 
 
+MIN_HISTORY_ENV = "PRICE_TRACKER_MIN_HISTORY_DAYS"
+
+
+def min_history_days() -> int | None:
+    """Earlier days a product needs before it gets a signal; None means the project default (7).
+
+    Blank counts as unset (a compose file passes `${VAR:-}`). Below 2 is refused: one earlier day
+    is not a baseline, and 0 leaves the median NULL so nothing would be flagged at all.
+    """
+    raw = os.getenv(MIN_HISTORY_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        days = int(raw)
+    except ValueError:
+        days = 0
+    if days < 2:
+        sys.exit(f"{MIN_HISTORY_ENV} must be an integer >= 2 (got {raw[:20]!r})")
+    return days
+
+
 def transform() -> None:
     from dbt.cli.main import dbtRunner
+
+    days = min_history_days()  # validated before anything is written or dbt is started
 
     os.environ["TRACKER_DUCKDB_PATH"] = str(db_path())
     project = dbt_dir()
@@ -91,19 +114,20 @@ def transform() -> None:
     profiles = work / "profiles"
     profiles.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(project / "profiles.yml", profiles / "profiles.yml")
-    res = dbtRunner().invoke(
-        [
-            "build",
-            "--project-dir",
-            str(project),
-            "--profiles-dir",
-            str(profiles),
-            "--target-path",
-            str(work / "target"),
-            "--log-path",
-            str(work / "logs"),
-        ]
-    )
+    args = [
+        "build",
+        "--project-dir",
+        str(project),
+        "--profiles-dir",
+        str(profiles),
+        "--target-path",
+        str(work / "target"),
+        "--log-path",
+        str(work / "logs"),
+    ]
+    if days is not None:
+        args += ["--vars", json.dumps({"min_history_days": days})]
+    res = dbtRunner().invoke(args)
     if not res.success:
         sys.exit("dbt build failed")
 
